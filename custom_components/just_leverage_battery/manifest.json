@@ -1,7 +1,7 @@
 {
   "domain": "just_leverage_battery",
   "name": "Just Leverage Battery",
-  "version": "1.5.2",
+  "version": "1.6.0",
   "documentation": "https://github.com/Tinus-tech/ha-just-battery-leverage",
   "issue_tracker": "https://github.com/Tinus-tech/ha-just-battery-leverage/issues",
   "dependencies": [],

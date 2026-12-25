@@ -26,6 +26,9 @@
           "cheap_hours": "Horas baratas por dia (carga)",
           "expensive_hours": "Horas caras por dia (descarga)",
           "min_price_delta": "Delta de precio minimo (EUR/kWh)",
+          "energy_tax": "Impuesto energetico (EUR/kWh)",
+          "feed_in_bonus_pct": "Bono de inyeccion (fraccion, ej. 0.10 = 10%)",
+          "saldering_active": "La compensacion neta (saldering) sigue activa",
           "grid_power_sensor": "Sensor de potencia de red (medidor P1)",
           "target_grid_power": "Potencia de red objetivo (W, 0 = neutro)",
           "pid_kp": "PID Kp (proporcional)",
@@ -45,6 +48,11 @@
           "timed_period_c_start": "Periodo C inicio",
           "timed_period_c_end": "Periodo C fin",
           "timed_period_c_strategy": "Periodo C estrategia"
+        },
+        "data_description": {
+          "energy_tax": "Impuesto energetico neerlandes sobre la electricidad. Solo se reembolsa sobre la energia exportada mientras la compensacion neta (saldering) este activa — se usa para calcular un precio de venta realista cuando ya no lo este.",
+          "feed_in_bonus_pct": "Bono sobre (precio de mercado + tarifa de compra) para la energia exportada, aplicado cuando esa suma es positiva — p.ej. el bono del 10% de Zonneplan. Solo aplica cuando saldering esta inactivo.",
+          "saldering_active": "Dejalo desactivado si la energia exportada se paga a una tarifa menor que la de importacion — el caso de todos los contratos holandeses desde el 1 de enero de 2027. Activalo solo si tu energia exportada aun se compensa al precio completo de importacion."
         }
       }
     }
@@ -76,6 +84,9 @@
           "cheap_hours": "Horas baratas por dia (carga)",
           "expensive_hours": "Horas caras por dia (descarga)",
           "min_price_delta": "Delta de precio minimo (EUR/kWh)",
+          "energy_tax": "Impuesto energetico (EUR/kWh)",
+          "feed_in_bonus_pct": "Bono de inyeccion (fraccion, ej. 0.10 = 10%)",
+          "saldering_active": "La compensacion neta (saldering) sigue activa",
           "grid_power_sensor": "Sensor de potencia de red (medidor P1)",
           "target_grid_power": "Potencia de red objetivo (W, 0 = neutro)",
           "pid_kp": "PID Kp (proporcional)",
@@ -95,6 +106,11 @@
           "timed_period_c_start": "Periodo C inicio",
           "timed_period_c_end": "Periodo C fin",
           "timed_period_c_strategy": "Periodo C estrategia"
+        },
+        "data_description": {
+          "energy_tax": "Impuesto energetico neerlandes sobre la electricidad. Solo se reembolsa sobre la energia exportada mientras la compensacion neta (saldering) este activa — se usa para calcular un precio de venta realista cuando ya no lo este.",
+          "feed_in_bonus_pct": "Bono sobre (precio de mercado + tarifa de compra) para la energia exportada, aplicado cuando esa suma es positiva — p.ej. el bono del 10% de Zonneplan. Solo aplica cuando saldering esta inactivo.",
+          "saldering_active": "Dejalo desactivado si la energia exportada se paga a una tarifa menor que la de importacion — el caso de todos los contratos holandeses desde el 1 de enero de 2027. Activalo solo si tu energia exportada aun se compensa al precio completo de importacion."
         }
       }
     }

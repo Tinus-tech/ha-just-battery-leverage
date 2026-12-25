@@ -28,6 +28,9 @@ from .const import (
     CONF_PRE_CHARGE_MINUTES,
     CONF_STRATEGY,
     CONF_MIN_PRICE_DELTA,
+    CONF_ENERGY_TAX,
+    CONF_FEED_IN_BONUS_PCT,
+    CONF_SALDERING_ACTIVE,
     CONF_GRID_POWER_SENSOR,
     CONF_TARGET_GRID_POWER,
     CONF_PID_KP,
@@ -49,6 +52,9 @@ from .const import (
     CONF_TIMED_PERIOD_C_STRATEGY,
     DEFAULT_CHEAP_HOURS,
     DEFAULT_EXPENSIVE_HOURS,
+    DEFAULT_ENERGY_TAX,
+    DEFAULT_FEED_IN_BONUS_PCT,
+    DEFAULT_SALDERING_ACTIVE,
     DEFAULT_MIN_SOC,
     DEFAULT_MAX_SOC,
     DEFAULT_CHARGE_POWER,
@@ -103,6 +109,7 @@ from .const import (
 )
 from .strategy import (
     parse_zonneplan_forecast,
+    sell_price_eur,
     should_charge,
     should_discharge,
     TradeDecision,
@@ -351,6 +358,9 @@ class MarstekBatteryTraderCoordinator(DataUpdateCoordinator):
         charge_power = int(self._get_conf(CONF_CHARGE_POWER, DEFAULT_CHARGE_POWER))
         discharge_power = int(self._get_conf(CONF_DISCHARGE_POWER, DEFAULT_DISCHARGE_POWER))
         min_price_delta = float(self._get_conf(CONF_MIN_PRICE_DELTA, DEFAULT_MIN_PRICE_DELTA))
+        energy_tax = float(self._get_conf(CONF_ENERGY_TAX, DEFAULT_ENERGY_TAX))
+        feed_in_bonus_pct = float(self._get_conf(CONF_FEED_IN_BONUS_PCT, DEFAULT_FEED_IN_BONUS_PCT))
+        saldering_active = bool(self._get_conf(CONF_SALDERING_ACTIVE, DEFAULT_SALDERING_ACTIVE))
 
         # Safety: any failure below must park the battery at 0W before returning.
         # Leaving the previous command in place (the old behaviour) means a stale
@@ -385,6 +395,8 @@ class MarstekBatteryTraderCoordinator(DataUpdateCoordinator):
             forecast_raw, n_cheap, n_expensive, min_price_delta,
             current_soc=current_soc, min_soc=min_soc, max_soc=max_soc,
             charge_power_w=charge_power, discharge_power_w=discharge_power,
+            energy_tax_eur=energy_tax, feed_in_bonus_pct=feed_in_bonus_pct,
+            saldering_active=saldering_active,
         )
         self._last_decision = decision
         self._last_plan = decision.plan if decision else None
@@ -414,8 +426,12 @@ class MarstekBatteryTraderCoordinator(DataUpdateCoordinator):
         # .state directly (no division) on the same axis as forecast values
         # that ARE divided by PRICE_UNIT.
         current_price_eur = None
+        current_sell_price_eur = None
         try:
             current_price_eur = float(price_state.state)
+            current_sell_price_eur = sell_price_eur(
+                current_price_eur, energy_tax, feed_in_bonus_pct, saldering_active
+            )
         except (ValueError, TypeError):
             pass
 
@@ -479,24 +495,33 @@ class MarstekBatteryTraderCoordinator(DataUpdateCoordinator):
                     # (and symmetrically, a discharge could start at a low price
                     # minutes before a much more expensive slot). If the current
                     # price can't be read, fail safe and skip pre-action.
+                    # next_event.price_eur is the price for whichever action is
+                    # planned: BUY price for a charge event, SELL price for a
+                    # discharge event (see compute_arbitrage_plan) — so the
+                    # comparison must use the matching current price, not always
+                    # the buy price, or a pre-action discharge would be gated
+                    # against the wrong price entirely.
+                    current_relevant_price = (
+                        current_price_eur if next_event_action == "charge" else current_sell_price_eur
+                    )
                     price_ok = False
-                    if current_price_eur is None:
+                    if current_relevant_price is None:
                         self._diag(
                             f"PREACTION_SKIP target={next_event_action} reason=geen actuele prijs",
                         )
                     elif next_event_action == "charge":
-                        price_ok = current_price_eur <= next_event.price_eur + DEFAULT_PRE_ACTION_PRICE_TOLERANCE
+                        price_ok = current_relevant_price <= next_event.price_eur + DEFAULT_PRE_ACTION_PRICE_TOLERANCE
                     else:
-                        price_ok = current_price_eur >= next_event.price_eur - DEFAULT_PRE_ACTION_PRICE_TOLERANCE
-                    if current_price_eur is not None and not price_ok:
+                        price_ok = current_relevant_price >= next_event.price_eur - DEFAULT_PRE_ACTION_PRICE_TOLERANCE
+                    if current_relevant_price is not None and not price_ok:
                         _LOGGER.info(
                             "Pre-action %s OVERGESLAGEN — actuele prijs €%.3f wijkt te veel af "
                             "van doelprijs €%.3f",
-                            next_event_action, current_price_eur, next_event.price_eur,
+                            next_event_action, current_relevant_price, next_event.price_eur,
                         )
                         self._diag(
                             f"PREACTION_SKIP target={next_event_action} "
-                            f"current_price={current_price_eur:.3f} target_price={next_event.price_eur:.3f}",
+                            f"current_price={current_relevant_price:.3f} target_price={next_event.price_eur:.3f}",
                         )
 
                     if not cooldown_active and price_ok:
@@ -612,9 +637,9 @@ class MarstekBatteryTraderCoordinator(DataUpdateCoordinator):
             _LOGGER.info("Arbitrage ONTLADEN — SOC=%.1f%%, %s", current_soc, decision.reason)
             if await self._set_battery_power(discharge_power):
                 self._last_action = "discharging"
-                if current_price_eur is not None:
+                if current_sell_price_eur is not None:
                     kwh_this_tick = discharge_power / 1000 * (UPDATE_INTERVAL / 3600)
-                    self._today_discharge_revenue += current_price_eur * kwh_this_tick
+                    self._today_discharge_revenue += current_sell_price_eur * kwh_this_tick
                     self._today_discharge_kwh += kwh_this_tick
             else:
                 self._last_action = "error"

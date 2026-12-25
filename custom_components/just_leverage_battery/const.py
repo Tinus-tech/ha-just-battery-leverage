@@ -60,6 +60,17 @@ CONF_CHEAP_HOURS = "cheap_hours"
 CONF_EXPENSIVE_HOURS = "expensive_hours"
 CONF_MIN_PRICE_DELTA = "min_price_delta"
 
+# Config keys — feed-in pricing (buy vs. sell price asymmetry)
+# Dutch "saldering" (net metering) ends 1 January 2027: exported energy stops
+# being credited at the same rate as imported energy and instead earns only
+# (market price + inkoopvergoeding) plus a small bonus — with NO energy-tax
+# refund. The price sensor's forecast gives the all-in BUY price (tax
+# included); these settings let the arbitrage planner back out a realistic
+# SELL price instead of assuming buy == sell.
+CONF_ENERGY_TAX = "energy_tax"
+CONF_FEED_IN_BONUS_PCT = "feed_in_bonus_pct"
+CONF_SALDERING_ACTIVE = "saldering_active"
+
 # Config keys — self_consumption / charge_pv (PID)
 CONF_GRID_POWER_SENSOR = "grid_power_sensor"
 CONF_TARGET_GRID_POWER = "target_grid_power"
@@ -109,6 +120,16 @@ DEFAULT_CHEAP_HOURS = 4
 DEFAULT_EXPENSIVE_HOURS = 4
 DEFAULT_MIN_PRICE_DELTA = 0.06
 DEFAULT_PRICE_FORECAST_ATTR = "forecast"
+
+# Defaults — feed-in pricing
+DEFAULT_ENERGY_TAX = 0.1108       # EUR/kWh — Dutch energiebelasting, electricity, 1st bracket, 2026
+DEFAULT_FEED_IN_BONUS_PCT = 0.10  # 10% — Zonneplan-style bonus on (market price + inkoopvergoeding)
+                                   # when that sum is positive. Simplification: the real-world annual
+                                   # kWh cap on this bonus is not modelled here (this integration has
+                                   # no visibility into a household's total yearly export).
+DEFAULT_SALDERING_ACTIVE = False  # Saldering ends 2027-01-01. Default assumes post-saldering,
+                                   # asymmetric buy/sell pricing — set True if your contract still
+                                   # nets exported energy at the full import rate.
 DEFAULT_STRATEGY = STRATEGY_OFF
 
 # Defaults — PID

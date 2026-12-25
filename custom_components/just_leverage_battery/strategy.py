@@ -12,6 +12,32 @@ _LOGGER = logging.getLogger(__name__)
 PRICE_UNIT = 1e7  # Zonneplan: electricity_price is in 0.1 nano-euro/kWh → divide by 1e7 for EUR/kWh
 
 
+def sell_price_eur(buy_price_eur: float, energy_tax_eur: float,
+                    feed_in_bonus_pct: float, saldering_active: bool) -> float:
+    """Back out a realistic feed-in (sell) price from the all-in buy price.
+
+    The price sensor's forecast gives the BUY price: market price +
+    inkoopvergoeding + energiebelasting (energy tax). While saldering (net
+    metering) is active, exported energy is credited at that same rate, so
+    buy == sell. Once saldering ends (1 January 2027 in NL), exported energy
+    only earns (market price + inkoopvergoeding) — recovered here by
+    subtracting the energy tax back out — plus a bonus on that sum when it's
+    positive, with NO energy-tax refund.
+
+    Without saldering, selling back whatever you just bought at the same
+    slot's price is a loss roughly equal to energy_tax_eur; this is the
+    asymmetry that makes pure grid arbitrage much less attractive than it
+    used to be, and self-consumption (avoiding import, not chasing export
+    revenue) comparatively more valuable.
+    """
+    if saldering_active:
+        return buy_price_eur
+    market_plus_fee = buy_price_eur - energy_tax_eur
+    if market_plus_fee > 0:
+        market_plus_fee *= (1 + feed_in_bonus_pct)
+    return market_plus_fee
+
+
 # ---------------------------------------------------------------------------
 # Shared data types
 # ---------------------------------------------------------------------------
@@ -532,15 +558,20 @@ class _BatteryModel:
 
 
 def _dp_backwards_pass(
-    prices: list[float], bm: _BatteryModel, start_soc_idx: int,
+    buy_prices: list[float], sell_prices: list[float], bm: _BatteryModel, start_soc_idx: int,
 ) -> tuple[list[list[float]], list[list[str]]]:
     """Run the DP backwards pass. Returns (profit_table, action_table).
 
-    Terminal condition: ending SOC is valued at median price so the DP
-    doesn't artificially drain the battery for "free" revenue at end of
-    horizon.  Only SOC above start_soc earns terminal value (conservative).
+    buy_prices and sell_prices may differ (see sell_price_eur) — charging
+    costs buy_prices[t], discharging earns sell_prices[t]. They're equal
+    while saldering is active, which was the only case this DP used to model.
+
+    Terminal condition: ending SOC is valued at median BUY price (ending
+    below start means buying back the deficit) so the DP doesn't
+    artificially drain the battery for "free" revenue at end of horizon.
+    Only SOC above start_soc earns terminal value (conservative).
     """
-    n_slots = len(prices)
+    n_slots = len(buy_prices)
     n_soc = len(bm.soc_levels)
     INF = float("-inf")
 
@@ -548,10 +579,10 @@ def _dp_backwards_pass(
     action_table = [["idle"] * n_soc for _ in range(n_slots)]
 
     # Terminal condition: ending at or above start SOC is free; ending below
-    # start SOC is penalised at median price so the DP doesn't artificially
-    # drain the battery for "free" revenue at end of horizon.
+    # start SOC is penalised at median buy price so the DP doesn't
+    # artificially drain the battery for "free" revenue at end of horizon.
     start_soc = bm.soc_levels[start_soc_idx]
-    median_price = sorted(prices)[len(prices) // 2]
+    median_buy_price = sorted(buy_prices)[len(buy_prices) // 2]
     capacity_kwh = bm.charge_kwh / (bm.charge_soc_delta / 100) / bm.efficiency
     for i, soc in enumerate(bm.soc_levels):
         if soc >= start_soc:
@@ -559,10 +590,11 @@ def _dp_backwards_pass(
         else:
             # Penalise ending below start: must "buy back" the missing energy
             deficit_kwh = (start_soc - soc) / 100 * capacity_kwh
-            profit[n_slots][i] = -deficit_kwh * median_price
+            profit[n_slots][i] = -deficit_kwh * median_buy_price
 
     for t in range(n_slots - 1, -1, -1):
-        price = prices[t]
+        buy_price = buy_prices[t]
+        sell_price = sell_prices[t]
         for si, soc in enumerate(bm.soc_levels):
             best = profit[t + 1][si]
             best_action = "idle"
@@ -575,7 +607,7 @@ def _dp_backwards_pass(
                 new_soc = soc + charge_delta
                 ni = bm.soc_to_idx.get(bm.snap_soc(new_soc))
                 if ni is not None:
-                    val = -price * bm.charge_kwh * scale + profit[t + 1][ni]
+                    val = -buy_price * bm.charge_kwh * scale + profit[t + 1][ni]
                     if val > best:
                         best, best_action = val, "charge"
 
@@ -587,7 +619,7 @@ def _dp_backwards_pass(
                 new_soc_d = soc - discharge_delta
                 ni = bm.soc_to_idx.get(bm.snap_soc(new_soc_d))
                 if ni is not None:
-                    val = price * bm.discharge_kwh * scale + profit[t + 1][ni]
+                    val = sell_price * bm.discharge_kwh * scale + profit[t + 1][ni]
                     if val > best:
                         best, best_action = val, "discharge"
 
@@ -616,12 +648,14 @@ def _dp_forward_trace(
 
 
 def _filter_low_delta_cycles(
-    actions: list[str], prices: list[float], min_delta: float,
+    actions: list[str], buy_prices: list[float], sell_prices: list[float], min_delta: float,
 ) -> list[str]:
     """Set to idle any charge/discharge pair where avg delta < min_delta.
 
     A cycle = one block of consecutive 'charge' slots followed by one block
-    of consecutive 'discharge' slots (with any idles between).
+    of consecutive 'discharge' slots (with any idles between). Charge cost
+    uses buy_prices, discharge revenue uses sell_prices — they may differ
+    (see sell_price_eur).
     """
     result = list(actions)
     n = len(result)
@@ -644,8 +678,8 @@ def _filter_low_delta_cycles(
         while i < n and result[i] == "discharge":
             i += 1
         d_end = i
-        avg_c = sum(prices[c_start:c_end]) / (c_end - c_start)
-        avg_d = sum(prices[d_start:d_end]) / (d_end - d_start)
+        avg_c = sum(buy_prices[c_start:c_end]) / (c_end - c_start)
+        avg_d = sum(sell_prices[d_start:d_end]) / (d_end - d_start)
         if (avg_d - avg_c) < min_delta:
             for k in range(c_start, c_end):
                 result[k] = "idle"
@@ -685,6 +719,9 @@ def compute_arbitrage_plan(
     discharge_power_w: int,
     battery_capacity_wh: int = 5120,
     round_trip_efficiency: float = 0.90,
+    energy_tax_eur: float = 0.1108,
+    feed_in_bonus_pct: float = 0.10,
+    saldering_active: bool = False,
 ) -> ArbitragePlan:
     """
     Dynamic programming arbitrage planner.
@@ -697,7 +734,12 @@ def compute_arbitrage_plan(
     values.  Losses are applied symmetrically to SOC transitions:
       charge:    SOC += (charge_kWh * eff / capacity) * 100
       discharge: SOC -= (discharge_kWh / eff / capacity) * 100
-    Profit is calculated at grid-side prices (what you pay and earn).
+
+    Profit is calculated at grid-side prices: charging costs the slot's BUY
+    price (forecast price as given, tax included); discharging earns the
+    slot's SELL price, derived via sell_price_eur — equal to the buy price
+    only while saldering_active, otherwise discounted by energy_tax_eur (see
+    sell_price_eur's docstring for why).
     """
     plan = ArbitragePlan()
     now = datetime.now(timezone.utc)
@@ -715,16 +757,20 @@ def compute_arbitrage_plan(
     if not future_slots:
         return plan
 
-    sorted_by_price = sorted(future_slots, key=lambda s: s.price_raw)
-    plan.price_delta_eur = sorted_by_price[-1].price_eur - sorted_by_price[0].price_eur
+    buy_prices = [s.price_eur for s in future_slots]
+    sell_prices = [
+        sell_price_eur(p, energy_tax_eur, feed_in_bonus_pct, saldering_active) for p in buy_prices
+    ]
+    # Best possible spread: sell at the priciest slot, buy at the cheapest — the
+    # gate that decides whether there's any point planning at all.
+    plan.price_delta_eur = max(sell_prices) - min(buy_prices)
 
     bm = _BatteryModel.build(min_soc, max_soc, charge_power_w, discharge_power_w,
                              battery_capacity_wh, round_trip_efficiency, slot_hours=slot_hours)
     start_soc = bm.snap_soc(current_soc)
     start_soc_idx = bm.soc_to_idx[start_soc]
 
-    prices = [s.price_eur for s in future_slots]
-    profit, action_table = _dp_backwards_pass(prices, bm, start_soc_idx)
+    profit, action_table = _dp_backwards_pass(buy_prices, sell_prices, bm, start_soc_idx)
 
     # Expected profit is relative to terminal value at start_soc (= 0)
     expected_profit = profit[0][start_soc_idx]
@@ -748,12 +794,17 @@ def compute_arbitrage_plan(
     # Even if DP's total profit is positive, each cycle must earn its own margin.
     if plan.is_profitable and min_price_delta > 0:
         raw_actions = [a for a, _ in trace]
-        filtered = _filter_low_delta_cycles(raw_actions, prices, min_price_delta)
+        filtered = _filter_low_delta_cycles(raw_actions, buy_prices, sell_prices, min_price_delta)
         trace = _resimulate_soc(filtered, bm, start_soc)
 
-    for slot, (action, soc) in zip(future_slots, trace):
+    # price_eur reflects whichever price actually applies to the action taken:
+    # the buy price while charging/idle, the (possibly discounted) sell price
+    # while discharging — so the plan's displayed prices stay economically
+    # accurate without any dashboard/sensor changes.
+    for slot, sell_p, (action, soc) in zip(future_slots, sell_prices, trace):
+        displayed_price = sell_p if action == "discharge" else slot.price_eur
         plan.hours.append(PlannedHour(
-            dt=slot.dt, action=action, price_eur=slot.price_eur, simulated_soc=soc,
+            dt=slot.dt, action=action, price_eur=displayed_price, simulated_soc=soc,
         ))
 
     # Re-check profitability after filtering: if all cycles were dropped, plan is not profitable
@@ -788,6 +839,9 @@ def parse_zonneplan_forecast(
     max_soc: float = 95.0,
     charge_power_w: int = 2000,
     discharge_power_w: int = 2000,
+    energy_tax_eur: float = 0.1108,
+    feed_in_bonus_pct: float = 0.10,
+    saldering_active: bool = False,
 ) -> TradeDecision | None:
     if not forecast_raw:
         _LOGGER.warning("Zonneplan forecast is leeg — geen handelsbeslissing mogelijk")
@@ -803,6 +857,9 @@ def parse_zonneplan_forecast(
         max_soc=max_soc,
         charge_power_w=charge_power_w,
         discharge_power_w=discharge_power_w,
+        energy_tax_eur=energy_tax_eur,
+        feed_in_bonus_pct=feed_in_bonus_pct,
+        saldering_active=saldering_active,
     )
 
     # Find the plan slot whose window CONTAINS 'now' — works for both 1h and 15min slots.
@@ -820,12 +877,16 @@ def parse_zonneplan_forecast(
         reason = plan.unprofitable_reason or f"Niet winstgevend (delta €{plan.price_delta_eur:.3f}/kWh)"
         return TradeDecision(action="idle", power_w=0, reason=reason, plan=plan)
 
+    # NOTE: n_cheap/n_expensive are NOT used by the DP planner itself (it optimises
+    # freely over the whole horizon) — they're legacy config from a pre-DP version
+    # of this strategy. Do not reference them here: with quarter-hourly slots a
+    # count that used to mean "hours" would be actively misleading.
     if current.action == "charge":
-        reason = f"Goedkoopste {n_cheap} uren — €{current.price_eur:.3f}/kWh"
+        reason = f"Plan: laden — €{current.price_eur:.3f}/kWh"
     elif current.action == "discharge":
-        reason = f"Duurste {n_expensive} uren — €{current.price_eur:.3f}/kWh"
+        reason = f"Plan: ontladen — €{current.price_eur:.3f}/kWh"
     else:
-        reason = f"Middenprijs — €{current.price_eur:.3f}/kWh"
+        reason = f"Plan: wachten — €{current.price_eur:.3f}/kWh"
 
     return TradeDecision(action=current.action, power_w=0, reason=reason, plan=plan)
 

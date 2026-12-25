@@ -123,7 +123,7 @@ Copy the `custom_components/just_leverage_battery` folder to your HA `custom_com
 
 Depending on the strategy, additional settings are shown:
 
-**Arbitrage:** Price sensor, forecast attribute, cheap/expensive hour counts, minimum price delta, pre-action window
+**Arbitrage:** Price sensor, forecast attribute, cheap/expensive hour counts, minimum price delta, pre-action window, and the feed-in pricing fields (energy tax, feed-in bonus %, saldering still active) — see [Buy vs. sell price](#buy-vs-sell-price-and-the-end-of-saldering) below
 
 **Self-consumption / Solar charging:** Grid power sensor (P1 meter), PID tuning parameters, peak shave limit
 
@@ -175,13 +175,39 @@ After installation, these entities are created:
 
 The expected-profit figure on the arbitrage plan sensor, and the **Today's profit** / **Total profit** sensors, are a **model estimate**, not a measurement from an energy meter. Specifically:
 
-- Cost/revenue per tick = *configured* charge/discharge power × tick duration × the live price sensor reading at that moment — not the battery's actually metered AC power or a separate import/export meter.
+- Cost per tick = *configured* charge power × tick duration × the live price sensor reading at that moment (the all-in buy price). Revenue per tick = *configured* discharge power × tick duration × the computed sell price (see [Buy vs. sell price](#buy-vs-sell-price-and-the-end-of-saldering)) — neither is the battery's actually metered AC power or a separate import/export meter.
 - **Round-trip efficiency losses are not subtracted from the running total.** The arbitrage planner itself accounts for efficiency (default 90% round-trip) when deciding whether a cycle is worth doing at all, but the profit *counter* does not discount for it — so the real, physically realized profit is somewhat lower than what these sensors show.
-- Whatever the price sensor's field returns is used as-is — whether that includes tax, network fees, or a separate (lower) feed-in tariff for exported energy depends entirely on your price sensor/forecast attribute, not on this integration.
+- The buy price is whatever the price sensor's field returns, as-is. The sell price is *derived* from it using the energy tax / feed-in bonus / saldering settings below — it is only as accurate as those settings match your actual contract.
 - Battery wear/degradation is not costed in.
 - **Lifetime total profit is kept in memory only** and currently resets to 0 whenever the integration reloads (a HA restart, a HACS update, or saving any setting via Configure) — it is not yet persisted across reloads. Treat it as "since the last reload," not "since installation," until this is fixed (tracked as a separate issue).
 
 Read these sensors as an indication of whether the chosen strategy is directionally working, not as an exact, audited financial result.
+
+---
+
+## Buy vs. sell price, and the end of saldering
+
+Dutch **saldering** (net metering) ends **1 January 2027**. Until then, energy you feed back is credited at the same rate as energy you import. From that date, every supplier instead pays a **feed-in price** for exported energy that's structurally lower than the import price — because the energy tax portion (energiebelasting, ~€0.11/kWh in 2026) is no longer refunded on it.
+
+The price sensor's forecast gives the all-in **buy** price (tax included). This integration derives a realistic **sell** price from it for the arbitrage planner, instead of assuming they're equal:
+
+```
+sell_price = buy_price − energy_tax                          (saldering inactive)
+sell_price = sell_price × (1 + feed_in_bonus_pct)             (only if that result is positive)
+sell_price = buy_price                                        (saldering still active)
+```
+
+Three settings control this, under Arbitrage configuration:
+
+| Field | Description | Default |
+|---|---|---|
+| **Energy tax (€/kWh)** | The energiebelasting portion embedded in your buy price | €0.1108 (NL 2026 rate) |
+| **Feed-in bonus** | Bonus on (market price + inkoopvergoeding) for exported energy, e.g. Zonneplan's 10% | 0.10 |
+| **Saldering still active** | Turn on only if your contract still nets exported energy at the full import rate | Off |
+
+This directly changes what the arbitrage planner decides: a price spread that looked profitable under symmetric (saldering) pricing can become unprofitable once the real, discounted sell price is used — correctly, since a pure buy-low/sell-back-to-the-grid cycle really is less profitable (or loses money) once energy tax isn't refunded on the sold portion. **Self-consumption** (using stored energy to avoid importing, rather than selling it back) is not affected by this change at all — avoiding a euro of import is worth the full buy price either way, which is part of why self-consumption becomes relatively more attractive once saldering ends.
+
+If your energy supplier isn't Zonneplan, or doesn't structure feed-in pricing this way, set these three fields to match your own contract's actual terms — they're a model of the "market price + fee, bonus, tax-refund" shape most Dutch dynamic contracts use post-saldering, not a literal Zonneplan-only calculation.
 
 ---
 
@@ -190,7 +216,7 @@ Read these sensors as an indication of whether the chosen strategy is directiona
 Every tick, the integration builds the full price forecast and runs a **dynamic programming solver** over it:
 
 1. Parse all upcoming price slots from the sensor's forecast attribute (hourly or quarter-hourly, detected automatically)
-2. For every slot and every possible SOC level, compute the action — charge, discharge, or idle — that maximizes total profit from that point to the end of the forecast, accounting for round-trip efficiency and partial slots near the SOC limits
+2. For every slot and every possible SOC level, compute the action — charge, discharge, or idle — that maximizes total profit from that point to the end of the forecast, charging at the slot's buy price and discharging at its (possibly discounted) sell price, accounting for round-trip efficiency and partial slots near the SOC limits
 3. Drop any charge/discharge cycle whose price delta doesn't clear the configured minimum — a profitable-looking plan with a cycle that barely breaks even gets trimmed
 4. Trace the optimal path forward from the battery's current SOC to get the plan for right now
 5. If a profitable slot starts soon (configurable window) and the current price is close enough to that slot's price, start the action a little early instead of waiting for the exact boundary

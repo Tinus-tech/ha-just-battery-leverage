@@ -26,6 +26,9 @@
           "cheap_hours": "Cheap hours per day (charge)",
           "expensive_hours": "Expensive hours per day (discharge)",
           "min_price_delta": "Minimum price delta (EUR/kWh)",
+          "energy_tax": "Energy tax (EUR/kWh)",
+          "feed_in_bonus_pct": "Feed-in bonus (fraction, e.g. 0.10 = 10%)",
+          "saldering_active": "Net metering (saldering) still active",
           "grid_power_sensor": "Grid power sensor (P1 meter)",
           "target_grid_power": "Target grid power (W, 0 = neutral)",
           "pid_kp": "PID Kp (proportional)",
@@ -45,6 +48,11 @@
           "timed_period_c_start": "Period C start",
           "timed_period_c_end": "Period C end",
           "timed_period_c_strategy": "Period C strategy"
+        },
+        "data_description": {
+          "energy_tax": "Dutch energiebelasting on electricity. Refunded on exported energy only while net metering (saldering) is active — used to back out a realistic sell price once it isn't.",
+          "feed_in_bonus_pct": "Bonus on (market price + inkoopvergoeding) for exported energy, applied when that sum is positive — e.g. Zonneplan's 10% bonus. Only applies once saldering is inactive.",
+          "saldering_active": "Leave off if exported energy is paid at a lower rate than import — true for every Dutch contract from 1 January 2027. Turn on only if your exported energy is still credited at the full import price."
         }
       }
     }
@@ -76,6 +84,9 @@
           "cheap_hours": "Cheap hours per day (charge)",
           "expensive_hours": "Expensive hours per day (discharge)",
           "min_price_delta": "Minimum price delta (EUR/kWh)",
+          "energy_tax": "Energy tax (EUR/kWh)",
+          "feed_in_bonus_pct": "Feed-in bonus (fraction, e.g. 0.10 = 10%)",
+          "saldering_active": "Net metering (saldering) still active",
           "grid_power_sensor": "Grid power sensor (P1 meter)",
           "target_grid_power": "Target grid power (W, 0 = neutral)",
           "pid_kp": "PID Kp (proportional)",
@@ -95,6 +106,11 @@
           "timed_period_c_start": "Period C start",
           "timed_period_c_end": "Period C end",
           "timed_period_c_strategy": "Period C strategy"
+        },
+        "data_description": {
+          "energy_tax": "Dutch energiebelasting on electricity. Refunded on exported energy only while net metering (saldering) is active — used to back out a realistic sell price once it isn't.",
+          "feed_in_bonus_pct": "Bonus on (market price + inkoopvergoeding) for exported energy, applied when that sum is positive — e.g. Zonneplan's 10% bonus. Only applies once saldering is inactive.",
+          "saldering_active": "Leave off if exported energy is paid at a lower rate than import — true for every Dutch contract from 1 January 2027. Turn on only if your exported energy is still credited at the full import price."
         }
       }
     }

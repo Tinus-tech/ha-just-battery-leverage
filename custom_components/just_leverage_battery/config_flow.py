@@ -23,6 +23,9 @@ from .const import (
     CONF_DISCHARGE_POWER,
     CONF_STRATEGY,
     CONF_MIN_PRICE_DELTA,
+    CONF_ENERGY_TAX,
+    CONF_FEED_IN_BONUS_PCT,
+    CONF_SALDERING_ACTIVE,
     CONF_GRID_POWER_SENSOR,
     CONF_TARGET_GRID_POWER,
     CONF_PID_KP,
@@ -51,6 +54,9 @@ from .const import (
     DEFAULT_PRICE_FORECAST_ATTR,
     DEFAULT_STRATEGY,
     DEFAULT_MIN_PRICE_DELTA,
+    DEFAULT_ENERGY_TAX,
+    DEFAULT_FEED_IN_BONUS_PCT,
+    DEFAULT_SALDERING_ACTIVE,
     DEFAULT_TARGET_GRID_POWER,
     DEFAULT_PID_KP,
     DEFAULT_PID_KI,
@@ -136,6 +142,16 @@ def _arbitrage_schema(current: dict) -> vol.Schema:
             _number(1, 12, 1),
         vol.Optional(CONF_MIN_PRICE_DELTA, default=current.get(CONF_MIN_PRICE_DELTA, DEFAULT_MIN_PRICE_DELTA)):
             _number(0.0, 0.5, 0.01, "€/kWh"),
+        # Feed-in pricing: the price sensor gives the all-in BUY price (tax
+        # included). These let the planner back out a realistic SELL price —
+        # see sell_price_eur in strategy.py for the exact formula and why this
+        # matters once saldering (net metering) ends.
+        vol.Optional(CONF_ENERGY_TAX, default=current.get(CONF_ENERGY_TAX, DEFAULT_ENERGY_TAX)):
+            _number(0.0, 0.3, 0.001, "€/kWh"),
+        vol.Optional(CONF_FEED_IN_BONUS_PCT, default=current.get(CONF_FEED_IN_BONUS_PCT, DEFAULT_FEED_IN_BONUS_PCT)):
+            _number(0.0, 0.5, 0.01),
+        vol.Optional(CONF_SALDERING_ACTIVE, default=current.get(CONF_SALDERING_ACTIVE, DEFAULT_SALDERING_ACTIVE)):
+            selector.BooleanSelector(),
     })
 
 

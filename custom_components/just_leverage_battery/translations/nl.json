@@ -26,6 +26,9 @@
           "cheap_hours": "Goedkope uren per dag (laden)",
           "expensive_hours": "Dure uren per dag (ontladen)",
           "min_price_delta": "Minimale prijs delta (EUR/kWh)",
+          "energy_tax": "Energiebelasting (EUR/kWh)",
+          "feed_in_bonus_pct": "Terugleverbonus (fractie, bv. 0.10 = 10%)",
+          "saldering_active": "Salderen is nog actief",
           "grid_power_sensor": "Netwerk vermogen sensor (P1 meter)",
           "target_grid_power": "Doel netafname (W, 0 = neutraal)",
           "pid_kp": "PID Kp (proportioneel)",
@@ -45,6 +48,11 @@
           "timed_period_c_start": "Periode C start",
           "timed_period_c_end": "Periode C einde",
           "timed_period_c_strategy": "Periode C strategie"
+        },
+        "data_description": {
+          "energy_tax": "Energiebelasting op elektriciteit. Wordt alleen teruggegeven over teruggeleverde stroom zolang salderen actief is — hiermee wordt een realistische verkoopprijs berekend zodra dat niet meer zo is.",
+          "feed_in_bonus_pct": "Bonus op (marktprijs + inkoopvergoeding) voor teruggeleverde stroom, toegepast als die som positief is — bv. de 10% bonus van Zonneplan. Geldt alleen zodra salderen niet meer actief is.",
+          "saldering_active": "Laat uit als teruggeleverde stroom lager vergoed wordt dan je afname — dat geldt voor elk Nederlands contract vanaf 1 januari 2027. Zet alleen aan als teruggeleverde stroom nog tegen het volle afnametarief verrekend wordt."
         }
       }
     }
@@ -76,6 +84,9 @@
           "cheap_hours": "Goedkope uren per dag (laden)",
           "expensive_hours": "Dure uren per dag (ontladen)",
           "min_price_delta": "Minimale prijs delta (EUR/kWh)",
+          "energy_tax": "Energiebelasting (EUR/kWh)",
+          "feed_in_bonus_pct": "Terugleverbonus (fractie, bv. 0.10 = 10%)",
+          "saldering_active": "Salderen is nog actief",
           "grid_power_sensor": "Netwerk vermogen sensor (P1 meter)",
           "target_grid_power": "Doel netafname (W, 0 = neutraal)",
           "pid_kp": "PID Kp (proportioneel)",
@@ -95,6 +106,11 @@
           "timed_period_c_start": "Periode C start",
           "timed_period_c_end": "Periode C einde",
           "timed_period_c_strategy": "Periode C strategie"
+        },
+        "data_description": {
+          "energy_tax": "Energiebelasting op elektriciteit. Wordt alleen teruggegeven over teruggeleverde stroom zolang salderen actief is — hiermee wordt een realistische verkoopprijs berekend zodra dat niet meer zo is.",
+          "feed_in_bonus_pct": "Bonus op (marktprijs + inkoopvergoeding) voor teruggeleverde stroom, toegepast als die som positief is — bv. de 10% bonus van Zonneplan. Geldt alleen zodra salderen niet meer actief is.",
+          "saldering_active": "Laat uit als teruggeleverde stroom lager vergoed wordt dan je afname — dat geldt voor elk Nederlands contract vanaf 1 januari 2027. Zet alleen aan als teruggeleverde stroom nog tegen het volle afnametarief verrekend wordt."
         }
       }
     }
